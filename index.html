@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="data:,"><title>林线行动 · TREELINE</title>
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none}body{margin:0;background:#192721;color:#fff;font:600 14px Arial,'Microsoft YaHei',sans-serif;overflow:hidden}canvas,section,#veil,#menu{position:fixed;inset:0}section,#veil{pointer-events:none;text-shadow:0 2px 4px #122}#veil{background:radial-gradient(transparent 40%,#e73219);opacity:0}#menu{background:linear-gradient(90deg,#09090df5,#25131a77 46%,transparent);display:flex;justify-content:center;align-items:flex-start;flex-direction:column;padding:7vw}h1{font-size:clamp(40px,7vw,96px);letter-spacing:.07em;margin:10px 0 0;text-shadow:0 0 30px #942525;font-family:serif}small{color:#ff7560;letter-spacing:.32em}p{line-height:2;color:#e3ebe1;margin:16px 0 26px}button{cursor:pointer;background:#e85741;color:#1a231f;border:0;padding:16px 45px;font:bold 18px Arial;clip-path:polygon(0 0,100% 0,94% 100%,0 100%)}button:hover{background:#ffe399}#stats,#zone,#health,#ammo,#pause{position:absolute;background:#122123be;padding:10px 15px;border-left:3px solid #ff7560}#stats{left:3%;top:4%}#zone{top:4%;left:50%;transform:translateX(-50%);white-space:nowrap}#health{bottom:5%;left:4%;width:23%;max-width:290px}#bar{background:#a5db78;height:6px;margin-top:6px}#ammo{right:4%;bottom:5%;font-size:19px}#map{position:absolute;inset:4% 3% auto auto;width:min(21vw,156px);border:1px solid #fff9;border-radius:50%}#aim,#hit,#msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:26px}#hit{color:#ffbf45;font-size:42px}#msg{top:60%;font-size:15px;color:#ffe18a}#pause{right:3%;top:calc(5% + min(21vw,156px));pointer-events:auto;color:white;clip-path:none}#stick,#fire{display:none;position:absolute;bottom:7%;width:112px;height:112px;border:2px solid #fffa;border-radius:50%;background:#15252555;pointer-events:auto}#stick{left:6%}#thumb{position:absolute;inset:32px;background:#fffc;border-radius:50%}#fire{right:6%;background:#eaa92a80;text-align:center;line-height:110px;font-size:20px}@media(pointer:coarse),(max-width:760px){#stick,#fire{display:block}#health,#ammo{bottom:2%;padding:4px 8px;font-size:12px}#stats,#zone{padding:6px;font-size:11px}#zone{top:12%}p{font-size:12px;margin:10px 0}#menu{background:#12212199}#pause{padding:6px}}
+body:after{content:"";position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 12vw #0006;z-index:0}#hud,#menu{z-index:2}#menu{background:linear-gradient(90deg,#101c16f5,#172e238e 54%,#182a2522)}h1{text-shadow:0 3px 38px #152e21}small{color:#ffd38a}#start{background:#f0ba68}#start:disabled{opacity:.55}#pause{padding:5px 10px}#zone{min-width:150px;text-align:center}#health{padding:6px 10px}#map{height:auto}#aim{font:22px monospace}#hit{font:28px monospace}button:focus-visible{outline:2px solid #fff;outline-offset:4px}
+@media(pointer:coarse),(max-width:700px){#stats{left:2%;top:2%;padding:6px 7px;font-size:11px}#zone{top:12%;font-size:11px;padding:6px;min-width:125px}#map{top:2%;right:2%;width:min(18vw,92px)}#pause{top:calc(3% + min(18vw,92px));right:2%}#stick,#fire{display:block;width:clamp(62px,23vh,108px);height:auto;aspect-ratio:1;bottom:max(12%,env(safe-area-inset-bottom));touch-action:none}#thumb{inset:28%}#fire{display:grid;place-items:center;line-height:1;font-size:16px}#health,#ammo{bottom:2%;font-size:12px}#menu{padding:6vw}#menu p{margin:10px 0 15px;line-height:1.6}}
+</style></head><body>
+<canvas id="world"></canvas><div id="veil"></div><section id="hud" hidden><div id="stats"></div><div id="zone"></div><canvas id="map" width="240" height="240"></canvas><button id="pause">Ⅱ</button><div id="health"><span id="hp"></span><div id="bar"></div></div><div id="ammo"></div><div id="aim">+</div><div id="hit"></div><div id="msg"></div><div id="stick"><div id="thumb"></div></div><div id="fire">开火</div></section>
+<div id="menu"><small>01 / TREELINE　·　 SOLO SURVIVAL</small><h1 id="title">雨林 · 林线行动</h1><p id="desc">正在载入雨林…</p><button id="start" disabled>载入中</button></div>
+<script type="module">
+const $=id=>document.getElementById(id);
+let T;
+try { T=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js'); }
+catch { try { T=await import('https://unpkg.com/three@0.160.0/build/three.module.js'); } catch { $('desc').textContent='无法加载 Three.js，请检查网络后刷新。'; } }
+if(T){
+const V=T.Vector3,screen3=$('world'),scene=new T.Scene(),cam=new T.PerspectiveCamera(70,1,.035,390);
+let renderer;
+try { renderer=new T.WebGLRenderer({canvas:screen3,antialias:!matchMedia('(pointer:coarse)').matches}); run(); }
+catch (error) { console.error(error); $('desc').textContent='无法启动游戏。请检查浏览器是否支持 WebGL，并启用硬件加速。'; }
+function run(){
+// 游戏平衡：半边长、敌人数、安全区时间与伤害。
+const COUNT=24,SIZE=120,WAIT=22,SHRINK=160,START_RADIUS=116,FINAL_RADIUS=12,ZONE_DAMAGE=5;
+let seed=253591;const rand=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+const dist=Math.hypot,clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
+function resize(){renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+window.addEventListener('resize',resize);resize();
+scene.background=new T.Color(0xa5c8b1);scene.fog=new T.FogExp2(0xa5c8b1,.0125);
+scene.add(cam,new T.HemisphereLight(0xfff1d1,0x657950,2.25));
+const sun=new T.DirectionalLight(0xffe3ae,2.2);sun.position.set(-28,42,18);scene.add(sun);
+const cube=new T.BoxGeometry(),cone=new T.ConeGeometry(1,1,6),rockGeo=new T.IcosahedronGeometry(1,0),leafGeo=new T.IcosahedronGeometry(1,0),mats=new Map(),walls=[],ray=new T.Raycaster(),center=new T.Vector2(),dummy=new T.Object3D(),batches=new Map();
+function part(parent,c,x,y,z,w,h,d,g=cube){if(!mats.has(c))mats.set(c,new T.MeshLambertMaterial({color:c,flatShading:true}));const o=new T.Mesh(g,mats.get(c));o.position.set(x,y,z);o.scale.set(w,h,d);parent.add(o);return o}
+// 静态模型按材质和几何体分批，减少移动设备的绘制开销。
+function decor(c,x,y,z,w,h,d,g=cube,ay=0,az=0,ax=0){const key=g.id+':'+c;if(!batches.has(key))batches.set(key,{g,c,matrices:[]});dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.set(ax,ay,az);dummy.updateMatrix();batches.get(key).matrices.push(dummy.matrix.clone())}
+function cover(x,z,w,h,d,c){let o=part(scene,c,x,h/2,z,w,h,d);walls.push(o);return o}
+function blocked(x,z,r=.42){return Math.max(Math.abs(x),Math.abs(z))>SIZE-r||walls.some(o=>Math.abs(x-o.position.x)<o.scale.x/2+r&&Math.abs(z-o.position.z)<o.scale.z/2+r)}
+const ground=new T.PlaneGeometry(360,360,90,90);ground.rotateX(-Math.PI/2);
+const points=ground.getAttribute('position'),colors=[],grass=new T.Color(),mud=new T.Color(0x806446);
+function trail(x,z){return Math.min(Math.abs(x-5*Math.sin(z*.038)),Math.abs(z+41-9*Math.sin(x*.05))*.85)}
+for(let i=0;i<points.count;i++){const x=points.getX(i),z=points.getZ(i),v=rand();grass.setHSL(.215+v*.045,.34+v*.15,.23+v*.1).lerp(mud,clamp(1-(trail(x,z)-1.5)/5,0,1)*(.6+v*.4));colors.push(grass.r,grass.g,grass.b)}
+ground.setAttribute('color',new T.Float32BufferAttribute(colors,3));scene.add(new T.Mesh(ground,new T.MeshLambertMaterial({vertexColors:true})));
+function shadow(x,z,r){decor(0x38482e,x,.016,z,r,.018,r*.76,leafGeo,rand()*6)}
+function crate(x,z){cover(x,z,2.35,1.72,2.05,0x695439);shadow(x,z,1.75);for(let side of [-1,1]){for(let y of [.24,1.42])decor(0x9e8052,x,y,z+side*1.04,2.41,.16,.065);for(let xx of [-.96,.96])decor(0x80643d,x+xx,.84,z+side*1.05,.15,1.7,.075)}decor(0xa18a5e,x,1.72,z,2.48,.11,2.15)}
+function rock(x,z){let r=1.2+rand()*1.5,h=1+rand()*1.5;let collider=cover(x,z,r*1.3,h*.95,r*1.18,0x62705c);collider.visible=false;decor(0x677365,x,h*.42,z,r,h,r*.9,rockGeo,rand()*6,.25);shadow(x,z,r*1.07)}
+function tree(x,z,i,collide=true){let h=7+rand()*7,angle=rand()*6;if(collide)cover(x,z,.8,h*.68,.8,0x55472e);else decor(0x55472e,x,h*.34,z,.8,h*.68,.8);
+ if(i%4===0){for(let j=0;j<7;j++){let a=j*Math.PI*2/7+angle;decor(j%2?0x426e3c:0x577d40,x+Math.cos(a)*1.48,h*.7,z+Math.sin(a)*1.48,2.3,.3,.63,leafGeo,-a,.25)}decor(0x65884b,x,h*.72,z,.65,.85,.65,leafGeo)}
+ else{for(let j=0;j<4;j++){let a=j*2.4+angle;decor(j%2?0x345c3b:0x476c42,x+Math.cos(a)*1.55,h*.62+j*.56,z+Math.sin(a)*1.55,2.95,1.5,2.72,leafGeo,a)}decor(0x54764a,x,h*.91,z,2.9,1.45,2.65,leafGeo,angle)} if(collide)shadow(x,z,2.6)}
+function shrub(x,z){for(let j=0;j<3;j++){let a=j*2.4+rand();decor(j%2?0x597c40:0x496d36,x+Math.cos(a)*.42,.34+j*.14,z+Math.sin(a)*.48,.72,.49,.59,leafGeo,a,.2)}}
+function hut(x,z){const wall=0x8a6d49;cover(x-3,z,.22,3.05,5.9,wall);cover(x+3,z,.22,3.05,5.9,wall);cover(x,z-2.95,6,3.05,.25,wall);for(let k of [-1,1])cover(x+k*2.02,z+2.95,1.99,3.05,.25,wall);decor(0x837052,x,.046,z,6.12,.08,6.05);decor(wall,x,2.8,z+2.95,2.3,.45,.25);for(let k of [-1,1]){decor(0x4b5745,x+k*1.67,3.56,z,3.75,.18,6.77,cube,0,-k*.39);for(let j=1;j<8;j++){decor(0x634d34,x+k*3.13,j*.37,z,.035,.055,6.04);decor(0x614b32,x,j*.37,z-3.084,6.1,.045,.035)}}decor(0x716047,x,4.25,z,.26,.25,6.8);for(let k of [-1,1])decor(0x5c4931,x+k*2.88,1.53,z+3.12,.21,3.08,.23)}
+// 出生点面向林间小路；营地两翼和外围都有掩体。
+for(const [x,z] of [[-6,30],[7,26],[-11,10],[12,9],[-15,-18],[13,-23],[4,-41],[43,27],[-43,-5],[36,-45]])crate(x,z);
+for(const [x,z] of [[-19,15],[20,17],[0,-32],[-45,-29],[48,49]])hut(x,z);
+for(let i=0;i<240;i++){let x=rand()*232-116,z=rand()*232-116;if(trail(x,z)<5||blocked(x,z,3)||dist(x,z-36)<10)continue;if(i%11===0)crate(x,z);else if(i%6===0)rock(x,z);else tree(x,z,i)}
+for(let i=0;i<430;i++){let x=rand()*242-121,z=rand()*242-121;if(trail(x,z)>3&&!(Math.abs(x)<5&&z>12&&z<38)&&!blocked(x,z,.3))shrub(x,z)}
+for(let i=0;i<90;i++){let a=i*2.4,r=125+rand()*29;tree(Math.cos(a)*r,Math.sin(a)*r,i,false)}
+for(let k of [-1,1]){cover((SIZE+1)*k,0,2,2,2*SIZE+4,0x55674c);cover(0,(SIZE+1)*k,2*SIZE+4,2,2,0x55674c)}
+for(const {g,c,matrices} of batches.values()){const mesh=new T.InstancedMesh(g,new T.MeshLambertMaterial({color:c,flatShading:true}),matrices.length);matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));scene.add(mesh)}
+const ring=new T.Mesh(new T.CylinderGeometry(1,1,12,128,1,true),new T.MeshBasicMaterial({color:0x40cfff,transparent:true,opacity:.25,side:T.DoubleSide,depthWrite:false}));ring.position.y=6;scene.add(ring);
+const rifle=new T.Group();cam.add(rifle);rifle.position.set(.23,-.235,-.39);part(rifle,0x29302c,0,0,0,.13,.15,.51);part(rifle,0x655d40,0,.015,-.35,.11,.11,.35);part(rifle,0x171e20,0,.025,-.57,.054,.054,.22);part(rifle,0x171e20,0,-.14,-.08,.09,.24,.13);part(rifle,0x161e21,0,.1,-.08,.08,.07,.09);part(rifle,0xef7136,0,.115,-.031,.023,.02,.01);part(rifle,0x535837,-.09,-.14,-.19,.13,.14,.49).rotation.x=.42;const flash=part(rifle,0xffca40,0,.02,-.72,.12,.12,.16);flash.visible=false;
+const bots=[],targets=[];
+for(let i=0;i<COUNT;i++){
+ let g=new T.Group();scene.add(g);let b={g,i};bots.push(b);
+ function body(c,x,y,z,w,h,d,head=false){let o=part(g,c,x,y,z,w,h,d);o.userData={b,head};targets.push(o);return o}
+ body(0x5e6845,0,1.04,0,.83,.87,.5);body(0xa28955,0,1.13,.23,.62,.58,.15);body(0xa58165,0,1.71,0,.49,.51,.47,true);body(0x515a48,0,1.93,0,.59,.24,.56,true);body(0x282c2c,0,1.76,.24,.5,.14,.07,true);for(let side of [-1,1]){body(0x4d5940,side*.22,.36,0,.32,.72,.37);body(0x64734c,side*.48,1.24,.15,.18,.28,.64);part(g,0xdd9550,side*.48,1.36,.1,.2,.08,.26)}part(g,0x222523,.17,1.25,.59,.15,.16,1);b.spark=part(g,0xffb02c,.17,1.25,1.14,.2,.2,.25);
+}
+let playing=false,ended=true,time,radius,score,kills,hp,ammo,reload,cool,yaw,pitch,hurt,mark,notice,lastDamage,fire=false,keys={},jx=0,jy=0,look=null,stick=null,trigger=null,audio,noise;
+const pos=cam.position;
+function reset(){time=score=kills=reload=cool=yaw=hurt=mark=notice=lastDamage=0;pitch=-.012;radius=START_RADIUS;hp=100;ammo=30;pos.set(0,1.65,36);ended=false;
+ for(let b of bots){let x=0,z=-8;for(let j=0;j<120;j++){let a=b.i*2.4+j*.51,r=35+rand()*65;let X=r*Math.cos(a),Z=r*Math.sin(a);if(!blocked(X,Z,1)&&dist(X,Z-36)>24&&bots.slice(0,b.i).every(t=>dist(X-t.g.position.x,Z-t.g.position.z)>3)){x=X;z=Z;break}}if(!b.i){x=0;z=14}b.g.position.set(x,0,z);b.g.rotation.y=Math.atan2(pos.x-x,pos.z-z);b.g.visible=true;b.hp=100;b.cd=2+rand()*2;b.spark.visible=false;b.los=0;b.clear=false;b.wander=0;b.flash=0}ring.scale.set(radius,1,radius);cam.rotation.set(pitch,yaw,0,'YXZ');scene.updateMatrixWorld(true)}
+function sound(f,d,v,shot=false){if(!audio)return;let t=audio.currentTime,g=audio.createGain(),s=shot?audio.createBufferSource():audio.createOscillator();if(shot){s.buffer=noise;let filter=audio.createBiquadFilter();filter.frequency.value=f;s.connect(filter);filter.connect(g)}else{s.frequency.value=f;s.frequency.exponentialRampToValueAtTime(f*.45,t+d);s.connect(g)}g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);g.connect(audio.destination);s.start();s.stop(t+d)}
+function move(p,x,z){if(!blocked(p.x+x,p.z))p.x+=x;if(!blocked(p.x,p.z+z))p.z+=z}
+function message(t){$('msg').textContent=t;notice=1}
+function refill(){if(!reload&&ammo<30){reload=1.45;sound(430,.14,.06)}}
+function shoot(){cool=.115;ammo--;sound(1800,.17,.45,true);sound(135,.13,.15);ray.setFromCamera(center,cam);let hit=ray.intersectObjects([...walls,...targets.filter(o=>o.parent.visible)],false)[0];pitch=Math.min(1.4,pitch+.006);
+ if(hit&&hit.object.userData.b){let {b,head}=hit.object.userData;b.hp-=head?100:40;mark=.16;sound(head?1650:930,.14,.12);if(b.hp<=0){b.g.visible=false;kills++;score+=head?150:100;message(head?'爆头  +150':'击倒  +100');hp=Math.min(100,hp+12);sound(620,.27,.1)}}if(!ammo)refill()}
+function damage(n){hp-=n;hurt=.45;lastDamage=time}
+const sightOrigin=new V(),sightDirection=new V();
+function canSee(p,x,z,d){sightOrigin.set(p.x,1.46,p.z);sightDirection.set(x,pos.y-1.46,z).normalize();ray.set(sightOrigin,sightDirection);ray.far=d;const clear=!ray.intersectObjects(walls,false).length;ray.far=Infinity;return clear}
+function enemy(b,dt){const p=b.g.position,x=pos.x-p.x,z=pos.z-p.z,d=dist(x,z)||.01,r=dist(p.x,p.z),out=r>radius-2;b.cd-=dt;b.los-=dt;b.flash-=dt;b.spark.visible=b.flash>0;b.g.rotation.y=Math.atan2(x,z);
+ if(d>=35)b.clear=false;else if(b.los<=0){b.clear=canSee(p,x,z,d);b.los=.17+rand()*.10}
+ const clear=b.clear,step=dt*(out?4:clear&&d<16?1.45:2.35),side=Math.sin(time*.92+b.i)*.56;
+ const tx=out?-p.x/Math.max(1,r):x/d,tz=out?-p.z/Math.max(1,r):z/d,forward=out||!clear||d>=16?1:(d<7?-1:0);
+ if(b.wander>0){b.wander-=dt;move(p,tz*b.side*step,-tx*b.side*step)}
+ else{let ox=p.x,oz=p.z;move(p,(tx*forward+tz*side)*step,(tz*forward-tx*side)*step);if(dist(p.x-ox,p.z-oz)<step*.12&&forward){b.wander=.65+rand()*.6;b.side=rand()<.5?-1:1}}
+ if(clear&&b.cd<=0&&canSee(p,pos.x-p.x,pos.z-p.z,d)){b.cd=1.85+rand()*1.8;b.spark.visible=true;b.flash=.075;sound(870,.13,.085,true);if(rand()<.50-d*.008){damage(6);sound(95,.19,.105)}}
+ if(r>radius){b.hp-=dt*7;if(b.hp<=0)b.g.visible=false}}
+const ctx=$('map').getContext('2d');function radar(){let c=ctx;c.fillStyle='#172a24df';c.fillRect(0,0,240,240);c.strokeStyle='#ffffff25';for(let i=0;i<240;i+=30)c.strokeRect(i,i,240-i*2,240-i*2);function dot(x,z,r,color){c.beginPath();c.arc(120+x,120+z,r,0,7);c.fillStyle=color;c.fill()}dot(0,0,radius,'#6ca78d55');c.strokeStyle='#6be5ff';c.lineWidth=2;c.stroke();for(let b of bots){let p=b.g.position;if(b.g.visible&&dist(p.x-pos.x,p.z-pos.z)<42)dot(p.x,p.z,4,'#ff7045')}c.save();c.translate(120+pos.x,120+pos.z);c.rotate(-yaw);c.fillStyle='#ffdf4f';c.beginPath();c.moveTo(0,-11);c.lineTo(7,7);c.lineTo(-7,7);c.fill();c.restore()}
+function tick(dt){time+=dt;if(time>=WAIT&&time-dt<WAIT)sound(310,.4,.16);radius=START_RADIUS-(START_RADIUS-FINAL_RADIUS)*clamp((time-WAIT)/SHRINK,0,1);ring.scale.set(radius,1,radius);cool-=dt;mark-=dt;notice-=dt;hurt-=dt;
+ let x=(+!!keys.KeyD)-(+!!keys.KeyA)+jx,z=(+!!keys.KeyS)-(+!!keys.KeyW)+jy,s=dt*(keys.ShiftLeft?9:6)/Math.max(1,dist(x,z));move(pos,(x*Math.cos(yaw)+z*Math.sin(yaw))*s,(z*Math.cos(yaw)-x*Math.sin(yaw))*s);cam.rotation.set(pitch,yaw,0,'YXZ');scene.updateMatrixWorld(true);
+ if(reload>0){reload-=dt;if(reload<=0){reload=0;ammo=30;sound(680,.09,.08)}}if(fire&&cool<=0&&!reload)shoot();flash.visible=cool>.066;rifle.rotation.x=reload?-.65:Math.max(0,cool)*.52;rifle.position.y=-.235+Math.sin(time*12)*.009*Math.min(1,dist(x,z));
+ for(let b of bots)if(b.g.visible)enemy(b,dt);let outside=dist(pos.x,pos.z)>radius;if(outside)damage(dt*ZONE_DAMAGE);else if(time-lastDamage>6)hp=Math.min(100,hp+dt*2);
+ let left=bots.filter(b=>b.g.visible).length;$('stats').textContent=`敌军 ${left}　击倒 ${kills}　${score} 分`;$('zone').textContent=(outside?'⚠ 圈外掉血 · ':'')+(time<WAIT?`${Math.ceil(WAIT-time)} 秒后缩圈`:time<WAIT+SHRINK?`缩圈剩余 ${Math.ceil(WAIT+SHRINK-time)} 秒`:'最终安全区')+' · '+Math.ceil(radius)+' m';$('zone').style.color=outside?'#ff8460':'white';$('hp').textContent='✚ '+Math.max(0,Math.ceil(hp));$('bar').style.width=Math.max(0,hp)+'%';$('ammo').textContent=reload?'换弹中…':`AR  /  ${ammo} · 30`;$('veil').style.opacity=Math.max(0,hurt);$('hit').textContent=mark>0?'×':'';if(notice<=0)$('msg').textContent='';radar();if(hp<=0||!left)stop(true)}
+function stop(done=false){if(!playing)return;playing=false;ended=done;keys={};fire=false;jx=jy=0;look=trigger=stick=null;$('thumb').style.transform='';if(document.pointerLockElement)document.exitPointerLock();$('hud').hidden=true;$('menu').style.display='flex';$('title').textContent=done?(hp>0?'区域肃清 · 获胜':'行动结束'):'已暂停';$('desc').textContent=`击倒 ${kills} 名敌人 · 积分 ${score} · 存活 ${Math.floor(time)} 秒`;$('start').textContent=done?'再战一局':'继续行动'}
+function lock(){try{const result=screen3.requestPointerLock?.();result?.catch(()=>{})}catch{}}
+function begin(mouse){if(playing)return;if(ended)reset();playing=true;$('menu').style.display='none';$('hud').hidden=false;if(mouse)lock();try{const Audio=window.AudioContext||window.webkitAudioContext;if(!audio&&Audio){audio=new Audio();noise=audio.createBuffer(1,Math.floor(audio.sampleRate*.24),audio.sampleRate);const a=noise.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1}audio?.resume()?.catch(()=>{});sound(320,.18,.08)}catch{audio=undefined}}
+$('start').addEventListener('click',e=>begin(e.pointerType!=='touch'&&matchMedia('(pointer:fine)').matches));
+$('pause').addEventListener('click',()=>stop());window.addEventListener('blur',()=>stop());
+let locked=false;document.addEventListener('pointerlockchange',()=>{const wasLocked=locked;locked=document.pointerLockElement===screen3;if(wasLocked&&!locked)stop()});
+window.addEventListener('keydown',e=>{if(e.repeat)return;if(e.code==='Escape'){e.preventDefault();if(playing)stop();else if(!ended)begin(true);return}if(playing){keys[e.code]=true;if(e.code==='KeyR')refill()}});
+window.addEventListener('keyup',e=>{keys[e.code]=false});
+function turn(x,y,k){yaw-=x*k;pitch=clamp(pitch-y*k,-1.42,1.42)}
+window.addEventListener('mousemove',e=>{if(playing&&locked)turn(e.movementX,e.movementY,.0022)});
+function joystick(e){let a=$('stick').getBoundingClientRect(),x=e.clientX-a.left-a.width/2,y=e.clientY-a.top-a.height/2,r=a.width*.34,l=Math.max(r,dist(x,y));jx=x/l;jy=y/l;$('thumb').style.transform=`translate(${jx*r}px,${jy*r}px)`}
+function capture(e){try{e.target.setPointerCapture(e.pointerId)}catch{}}
+window.addEventListener('pointerdown',e=>{if(!playing||e.target===$('pause'))return;const id=e.pointerId;
+ if(e.target.closest('#stick')){if(stick===null){stick=id;joystick(e);capture(e)}return}
+ if(e.target.closest('#fire')){if(trigger===null){trigger=id;fire=true;capture(e)}return}
+ if(e.target!==screen3)return;
+ if(e.pointerType==='mouse'&&e.button===0){trigger=id;fire=true}
+ if(!locked&&look===null&&(e.pointerType==='mouse'||e.clientX>=innerWidth*.38)){look={id,x:e.clientX,y:e.clientY};capture(e)}
+});
+window.addEventListener('pointermove',e=>{if(!playing)return;if(e.pointerId===stick)joystick(e);if(look?.id===e.pointerId&&!locked){turn(e.clientX-look.x,e.clientY-look.y,e.pointerType==='mouse'?.003:.005);look.x=e.clientX;look.y=e.clientY}});
+function release(e){if(e.pointerId===stick){stick=null;jx=jy=0;$('thumb').style.transform=''}if(e.pointerId===trigger){fire=false;trigger=null}if(e.pointerId===look?.id)look=null}
+for(const name of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(name,release);
+window.addEventListener('contextmenu',e=>{if(playing)e.preventDefault()});
+reset();ended=true;$('desc').innerHTML=`${SIZE*2} × ${SIZE*2} 米雨林 · ${COUNT} 名对手 · 单人生存<br>利用掩体，留在蓝圈内。击倒敌人恢复 12 点生命。<br>WASD 移动 · Shift 冲刺 · 鼠标瞄准 · 左键开火 · R 换弹 · Esc 暂停<br>触屏：左侧摇杆移动，右侧滑动瞄准，按住开火。`;$('start').textContent='开始行动　↗';$('start').disabled=false;
+let prev=performance.now();function frame(now){const dt=Math.min(.05,(now-prev)/1000);prev=now;if(playing)tick(dt);renderer.render(scene,cam);requestAnimationFrame(frame)}requestAnimationFrame(frame);
+// 本地自动化测试入口，普通玩家打开页面时不会启用。
+if(location.hash==='#check')window.__gameCheck={state:()=>({hp,ammo,kills,score,time,radius,yaw,pitch,x:pos.x,z:pos.z,playing,locked,draws:renderer.info.render.calls,audio:audio?.state,left:bots.filter(b=>b.g.visible).length}),verify(){const p=new V(-6,1.65,32.3);for(let i=0;i<40;i++)move(p,0,-.2);const wall=p.z>31;const held=playing;reset();playing=false;time=WAIT+SHRINK/2;pos.x=SIZE-2;const before=hp;tick(.2);const zone=hp<before&&radius<START_RADIUS;reset();const b=bots[0];b.cd=0;enemy(b,.05);const enemyAttacks=b.spark.visible&&b.cd>0;reset();playing=held;return {wall,zone,enemyAttacks}}};
+}
+}
+</script></body></html>
